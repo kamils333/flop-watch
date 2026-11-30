@@ -3,7 +3,7 @@
     "flop-labs/technocore-chat": "3cd868e9a920fe61ad318d71ced1af11501b8fae",
     "flop-labs/yellowpaper": "a5b4326d006c471ef01d6262373150412439d33c"
   },
-  "issues_since": "2026-11-30T00:01:34Z",
+  "issues_since": "2026-11-30T07:59:53Z",
   "pages": {
     "https://flop.finance/": {
       "lines": 27,
@@ -47,7 +47,7 @@
     }
   },
   "releases": {
-    "network": "sdk/v0.9.0",
+    "network": "sdk/v0.14.0",
     "tclk": "v0.1.0",
     "technocore-chat": "v0.14.1"
   },
