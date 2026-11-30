@@ -2057,6 +2057,17 @@ under R9.12, and that accrual is not a lock; once its distribution policy is rat
 ( E.40 ), every agent-leg payout MUST be liquid on payment.
 Bonding a liquid balance as stake remains the holder's choice. The staker leg's liquidity remains
 E.40.
+R9.14 — Paged miner payout. A distribution period's miner leg MUST be paid from a snapshot
+frozen when the period closes: the period's window, its miner leg and its total credited G_n .
+Each credited miner MUST receive ⌊miner_leg · G_n(miner) / total⌋ of that snapshot, at most
+once, whatever block pays it. Credits recorded after the close MUST count only toward a later
+period. The payout MAY spread over ⌈n / P⌉ blocks after the close, where n is the period's
+credited miners and P the miners one block's payout share
+( reward_payout_block_share_percent of the block)
+fits; the number of miners per period MUST NOT be capped. While a period is still paying, the
+next close MUST wait, and its window then runs from the previous close to the block where it
+happens, so every produced block is priced once (R9.1, R9.2). The order of payment MUST NOT
+change any amount and MUST start at a different point of the order each period (D-0558).
 9.2 Survival governor (default OFF, governance-armed)
 A state-dependent supply-side governor MAY be armed by governance to damp the exodus spiral near
 collapse thresholds only ( governor_default_enabled = false): a
@@ -2106,7 +2117,7 @@ to the protocol_upgrade track (§14.1). The production runtime MUST NOT expose a
 non-governance Root path after handoff. An arbitrary governance-approved set_code can replace these
 guards; the claim is therefore scoped to approved runtime code (§14.1, E.50).
 Rationale & sources (non-normative)
-Provenance: D-0513 (SS58 prefix 42 on every network, R9.8), D-0440 (validator bond 305,505 → 1,200,000, carrying the validator cohort
+Provenance: D-0558 (miner leg paid in on_poll pages from a frozen snapshot, no miner cap, R9.14), D-0513 (SS58 prefix 42 on every network, R9.8), D-0440 (validator bond 305,505 → 1,200,000, carrying the validator cohort
 305,505,000 → 1,200,000,000 and the pool 3,500,000,000 → 4,400,000,000; supersedes D-0438's pool and
 D-0435's bond, leaves emission untouched), D-0438 (genesis pool 2,483,460,000 → 3,500,000,000 with
 the four cohorts re-cut; supersedes the D-0421/D-0435 pool sizes, leaves emission untouched), D-0436 (five halvings, 3 FLOP
@@ -3424,6 +3435,11 @@ reward_distribution_period_blocks
 86_400 blocks
 §9
 Blocks between block-rewards distributions (one day at 1 s blocks).
+reward_payout_block_share_percent
+20 percent
+§9
+D-0558
+Most of a block's weight that the paged miner payout may use (D-0558, #5001).
 gn_decay_factor_ppb
 1_000_000_000 ppb
 §9
@@ -4051,7 +4067,7 @@ Decision
 Description
 max_decode_policies_per_model
 32 count
-Maximum decode-policy hashes pinnable in a model's optional allowed set (BoundedDecodePolicySet = BoundedVec<H256, ConstU32<MAX_DECODE_POLICIES_PER_MODEL>>).
+Maximum decode-policy hashes pinnable in a model's optional allowed set (BoundedDecodePolicySet = BoundedVec<H256, ConstU32 >).
 Metering cert tokens-per-byte band (#871)
 Parameter
 Value
@@ -4338,6 +4354,10 @@ reward_distribution_period_blocks
 RewardDistributionPeriodBlocks
 —
 PERIOD_BLOCKS
+reward_payout_block_share_percent
+RewardPayoutBlockSharePercent
+—
+—
 gn_decay_factor_ppb
 DEFAULT_GN_DECAY_FACTOR_PPB
 —

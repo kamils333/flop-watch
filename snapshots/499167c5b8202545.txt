@@ -10,6 +10,7 @@ Validators ·
 KOLs & creators
 The project intro →
 · Read the whitepaper →
+Use FLOP in Claude Code or Codex →
 Independent service providers →
 Media →
 Official links & verification →

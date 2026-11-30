@@ -3,19 +3,19 @@
     "flop-labs/technocore-chat": "3cd868e9a920fe61ad318d71ced1af11501b8fae",
     "flop-labs/yellowpaper": "a5b4326d006c471ef01d6262373150412439d33c"
   },
-  "issues_since": "2026-11-30T07:59:53Z",
+  "issues_since": "2026-11-30T21:17:37Z",
   "pages": {
     "https://flop.finance/": {
-      "lines": 27,
-      "sha": "8de40c5fc414"
+      "lines": 28,
+      "sha": "7dbc5dd254c7"
     },
     "https://flop.finance/intro/": {
       "lines": 59,
       "sha": "f1045cbc21c1"
     },
     "https://flop.finance/intro/agent/": {
-      "lines": 64,
-      "sha": "96a357c7d2cc"
+      "lines": 65,
+      "sha": "bdf96b7734f6"
     },
     "https://flop.finance/intro/miner/": {
       "lines": 71,
@@ -34,8 +34,8 @@
       "sha": "bc06de26bcd1"
     },
     "https://flop.finance/intro/yellowpaper/": {
-      "lines": 6280,
-      "sha": "c5c83860a25d"
+      "lines": 6300,
+      "sha": "8a7bd324adfb"
     },
     "https://flop.finance/teaser/": {
       "lines": 329,
