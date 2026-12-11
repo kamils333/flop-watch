@@ -225,7 +225,7 @@ Era-0 miner pool 96 × 75% = 72 FLOP/block; 186,624,000 FLOP per 30-day month
 Block-reward split 75% miners / 10% validators / 10% agents and brokers / 5% community stakers; the last two accrue to protocol-held accounts, undistributed
 Inference-fee split 85% miner / 15% validator (workbook target). Settlement pays 99% miner / 1% audit pool until issue #1352 lands
 Session throughput H100 80GB PCIe baseline, gpt-oss-120b at MXFP4: 1,110 output tok/s sustained and 11,105 billable input tok/s (R = 10), over 453,900 sustained G n /s. Scaled from the one measured row (H100 SXM, vLLM v0.10.2, 17,058 / 3,694 tok/s ceilings), not measured directly
-Session pricing $0.20 per 1M output tokens, $0.04 per 1M input tokens — market averages, not a protocol tariff
+Session pricing $0.20 per 1M output tokens, $0.04 per 1M input tokens — workbook baseline, not a protocol tariff. Empirically (OpenRouter State of AI 2026, Nov 2026), paid blended pricing sits around $0.14/1M ($0.12/1M agentic; Flash-class open-weight endpoints at $0.019–$0.023/1M) with 94:1 input:output and 91% prompt cache hit rate
 Era-0 emission (96 reward + 16 subsidy) × 86,400 × 30 = 290,304,000 FLOP/month; the subsidy halves with the reward and ends after five eras (D-0436)
 First halving 63,072,000 blocks, approximately day 730
 Owned-device cost basis 90 pre-mainnet testnet days (the season's default and maximum; it may be shorter) + 730 Era-0 days = 820 days; no residual value
@@ -256,6 +256,12 @@ do not move together. The workbook charges ten input tokens per output token but
 them: the prompt-cache hit rate is 0.5, and cached tokens are billed without being recomputed. Billing
 ratio and compute ratio are deliberately different numbers, and conflating them is the mistake that
 makes inference revenue look several times larger than it is.
+2026 empirical benchmark (OpenRouter State of AI 2026): real-world agentic traffic runs far deeper
+on context reuse — a 94:1 input-to-output billing ratio alongside a 91% prompt-cache hit rate
+(which works out to ~8.5:1 uncached prefill-to-decode compute, close to the 5:1 workbook ratio, while slashing
+blended paid price to $0.14/1M and agentic price to $0.12/1M ). When stress-testing session margins
+for late-2026 open-weight MoE routing, test lower input/output prices (or higher R with cached pricing) so
+session estimates do not lean on early-2026 rates.
 Benchmark anchors
 Exactly one row of the workbook's hardware table is measured: an H100 SXM under GPUStack with
 vLLM v0.10.2 running gpt-oss-120b at MXFP4, whose prefill and decode ceilings are 17,058 input

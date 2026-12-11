@@ -587,8 +587,8 @@ finality_committee_size = 100 (200 pending E.58)
 Capacity/latency profile
 none; E.46 remains open
 The committee cap of 100 is cost-derived. At the original 1.5 FLOP floor the validator reward pool
-sustained ~112 bare-metal validators, which is where the cap of 100 was sized. D-0436 doubled the
-floor to 3 FLOP/block, so that pool now sustains ~224 : the cap sits roughly 2.2x inside the
+sustained 112 bare-metal validators, which is where the cap of 100 was sized. D-0436 doubled the
+floor to 3 FLOP/block, so that pool now sustains ** 224**: the cap sits roughly 2.2x inside the
 ceiling rather than at it, and validator cost is no longer the binding constraint on committee size.
 Capture analysis is parameterized by realized committee size; an N=100 bound MUST NOT be applied to
 an undersized committee. Bootstrap and minimum-safe-size behavior are E.42.
@@ -782,7 +782,19 @@ hash to model_hash and name the ModelWeightsRef commitment. The publisher MUST b
 ModelWeightsRef while the model is Pending ; once it leaves Pending the chain MUST reject any
 binding other than a replay of the bound reference. A loader MUST refuse a table whose
 content-v1 root differs from model_hash before fetching the image, and MUST re-hash every file it
-cuts from the image.
+cuts from the image. A model whose image does not fit one blob MAY instead bind a segmented copy in
+ModelWeightSegments (D-0559): a segment-table blob ( Appendix F.1 )
+and ordered segment blobs, each the packed image of a contiguous run of files. A model MUST NOT bind
+both layouts, and the same Pending lock applies. Approval by any origin MUST
+require the segment sizes to sum to the admitted weights size, and the table and every segment to be
+Leased , custody-satisfied, of the bound size and provider, and unexpired. It MUST then pin each of
+them once and record the model's hold: the earliest lease end, the DA custody generation and the live
+session count. Every channel open and forced-open acknowledgment MUST require an active hold, before
+its lease end and at the current custody generation. An open MUST also require a Verified model and
+add one to the count, and every terminal path MUST subtract one. Renewing a hold MUST repeat the
+per-blob checks; releasing one MUST require a zero count. A loader MUST refuse a segment table whose files do not hash to
+model_hash , whose segments do not tile the files with each run's padded size, or whose segments differ
+from the on-chain binding in commitment, size or order, before fetching any segment.
 R3.2d — TEE measurement. When a TEE session claims a model, the miner CVM MUST extend the
 registered root into RTMR3 as a TDX event-log entry, so it appears in the signed quote and flows into
 report_data ; no other register or measurement path is accepted. The chain MUST accept a TEE
@@ -918,7 +930,9 @@ gemm-certificate-format-spec.md,
 kv-commitment-carryover-design.md,
 zk-prover-overhead-audit-lane.md,
 zk-audit-settlement-design.md (ZK-wrapped audit verdicts + settlement bookkeeping, design spike); stack governance
-verification-scheme-registry.md. Trust surface:
+verification-scheme-registry.md. Large-model segment
+registration and boundary evidence proposal:
+segment-dag-verification-design.md. Trust surface:
 docs/trust-surface.md . Review evidence and assumption classifications:
 prepublication-evidence.md. Conditional audit payoffs, shared
 collateral, and collection-path evidence: audit-economics-evidence.md.
@@ -3958,6 +3972,10 @@ channel_max_settlement_turns
 1_024 count
 §12.1
 Hard cap on VerifiedTurns per settle/force_settle bundle, and the ceiling on an SLA's max_turns at open.
+channel_session_evidence_inclusion_fee_cap
+0.012 FLOP
+§12.1
+Maximum inclusion fee, at a 1x fee multiplier, for a successful direct registration of fresh ephemeral session evidence.
 channel_max_session_activation_bytes
 65_536 bytes
 §12.1
@@ -4115,9 +4133,17 @@ tx_length_to_fee
 §9.1
 LengthToFee ConstantMultiplier; per-byte component of the base fee. yellowpaper §9.1.
 tx_target_block_fullness_percent
-75 percent
+50 percent
 §9.1
 Congestion target for the TargetedFeeAdjustment multiplier (raises the fee above the base floor as blocks fill). yellowpaper §9.1.
+tx_fee_adjustment_variable
+4 per-mille
+§9.1
+Per-block speed of the TargetedFeeAdjustment multiplier.
+tx_fee_multiplier_max
+100 ratio
+§9.1
+Maximum TargetedFeeAdjustment multiplier.
 tx_operational_fee_multiplier
 5 ratio
 §9.1
@@ -4490,6 +4516,10 @@ channel_max_settlement_turns
 ChannelMaxSettlementTurns
 —
 —
+channel_session_evidence_inclusion_fee_cap
+SessionEvidenceInclusionFeeCap
+—
+—
 channel_max_session_activation_bytes
 ChannelMaxSessionActivationBytes
 —
@@ -4592,6 +4622,14 @@ TransactionByteFee
 —
 tx_target_block_fullness_percent
 TargetBlockFullness
+—
+—
+tx_fee_adjustment_variable
+AdjustmentVariable
+—
+—
+tx_fee_multiplier_max
+MaximumMultiplier
 —
 —
 tx_operational_fee_multiplier
@@ -5402,6 +5440,9 @@ verity-v1 dm-verity input; the ModelWeightsRef DA blob
 DA file table v1
 UTF-8 JSON {"format":"flop-model-files/v1","image":<image DA commitment, 64 lowercase hex>,"files":[{"path","size","sha256"}, …]} : keys in that order, no whitespace, files in content-root order, ≤ 16 MiB
 Leased sibling of the image (R3.2c); hashes to the content root
+DA segment table v1
+UTF-8 JSON {"format":"flop-model-segments/v1","files":[{"path","size","sha256"}, …],"segments":[{"image":<segment DA commitment, 64 lowercase hex>,"size","first","count"}, …]} : keys in that order, no whitespace, files in content-root order, segments contiguous and covering every file, each size the run's packed size, ≤ 16 MiB
+Leased table of a segmented copy (R3.2c, D-0559); files hash to the content root
 output_hash
 commitment to the inference output
 bound into report_data + ValidatorAttestation
