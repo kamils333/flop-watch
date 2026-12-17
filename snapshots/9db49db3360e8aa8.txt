@@ -587,8 +587,8 @@ finality_committee_size = 100 (200 pending E.58)
 Capacity/latency profile
 none; E.46 remains open
 The committee cap of 100 is cost-derived. At the original 1.5 FLOP floor the validator reward pool
-sustained 112 bare-metal validators, which is where the cap of 100 was sized. D-0436 doubled the
-floor to 3 FLOP/block, so that pool now sustains ** 224**: the cap sits roughly 2.2x inside the
+sustained ~112 bare-metal validators, which is where the cap of 100 was sized. D-0436 doubled the
+floor to 3 FLOP/block, so that pool now sustains ~224 : the cap sits roughly 2.2x inside the
 ceiling rather than at it, and validator cost is no longer the binding constraint on committee size.
 Capture analysis is parameterized by realized committee size; an N=100 bound MUST NOT be applied to
 an undersized committee. Bootstrap and minimum-safe-size behavior are E.42.
@@ -3846,6 +3846,18 @@ committee_seed_window_blocks
 10 blocks
 §15.4
 Positive window length k for ordered BABE VRF accumulation (§15.4 R15.4b).
+producer_seats
+1_000 count
+§2
+Default BABE producer seats keep every active validator eligible to author (§2).
+producer_min_production_permill
+500_000 permill-parts
+§2
+A seated BABE producer fails an evaluated session below half its expected share of blocks (§2).
+producer_ban_sessions
+2 draws
+§2
+Two failures in the last three evaluated sessions put a producer behind unbanned validators for the next two BABE draws (§2).
 validator_attestation_threshold
 666_666_666 perbill-parts
 §3.6
@@ -4085,7 +4097,7 @@ Decision
 Description
 max_decode_policies_per_model
 32 count
-Maximum decode-policy hashes pinnable in a model's optional allowed set (BoundedDecodePolicySet = BoundedVec<H256, ConstU32 >).
+Maximum decode-policy hashes pinnable in a model's optional allowed set (BoundedDecodePolicySet = BoundedVec<H256, ConstU32<MAX_DECODE_POLICIES_PER_MODEL>>).
 Metering cert tokens-per-byte band (#871)
 Parameter
 Value
@@ -4118,12 +4130,12 @@ tx_fee_burn_percent_live
 0 percent
 §9.1
 D-0529
-LIVE burn fraction of the base+length+weight tx fee (0%; D-0529).
+No part of the transaction inclusion fee is burned (D-0529, yellowpaper §9.1).
 tx_fee_author_share_percent_live
 100 percent
-§9
+§9.1
 D-0529
-LIVE share of the transaction fee paid to the block author (= 100% of the whole fee under 0% burn, D-0529).
+The live rule pays the block author the entire inclusion fee and tip (D-0529, yellowpaper §9.1).
 tx_weight_to_fee
 5_000_000 base units/weight (1 base unit = 10^-18 FLOP)
 §9.1
@@ -4428,6 +4440,18 @@ committee_seed_window_blocks
 CommitteeSeedWindowBlocks
 —
 —
+producer_seats
+DEFAULT_PRODUCER_SEATS
+—
+—
+producer_min_production_permill
+DefaultMinProduction
+—
+—
+producer_ban_sessions
+DefaultBanSessions
+—
+—
 validator_attestation_threshold
 PouiDefaultValidatorAttestationThreshold
 —
@@ -4715,7 +4739,7 @@ Liveness 1 % (jail > 300 blk) / extended-downtime 5 % (kick > 24 h); Equivocatio
 11 / 13.2
 D-0409, D-0420
 Unbonding slash-lock
-no unbond completion while a session/dispute/audit is open; unlock cooldown ≥ dispute window + resolution (miner [LIVE] ; validator freeze and margin composition E.57)
+Unbonding requires clearance of open sessions, disputes and audits and a cooldown covering the dispute and resolution windows. Ordinary native miner deregistration still releases self-stake immediately. Permanent retirement retains its liability checks. See E.57 for validator freeze and margin composition.
 6.1 / 13
 D-0419
 Validator rotation
@@ -5041,7 +5065,7 @@ Closed-channel reports reject; duplicate reports do not recover payment or alter
 Historical credit and issued rewards are preserved, with no implemented clawback. Future activation
 still needs independently auditable/final execution evidence, challenge standing/deadlines, retention
 of collectible collateral, and correction/recovery of historical credit/rewards and eligibility.
-The distinct decision ID and exact public bundle await owner approval. Home: §3.6, §9, §11.2, §12.1,
+The cooperative settlement credit switch must remain off under R11.2b. Activation requires a distinct decision and an enforceable rule preventing the same work from earning both direct and cooperative credit. The decision ID and exact public bundle await owner approval. Home: §3.6, §9, §11.2, §12.1,
 §15.6. Tracking: #2375; #1494's payment-only containment is completed. Private evidence: runtime observations.
 E.45 — Effective-challenge incentive model [TBD] . Define players, utilities, challenger rewards and
 costs, coalition/bribery behavior, exposure horizon, collectible collateral, and miner-wide reservation
