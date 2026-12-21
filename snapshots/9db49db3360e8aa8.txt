@@ -53,9 +53,9 @@ Rationale & sources (non-normative)
 6.5 Cryptographic primitives & accounts
 Rationale & sources (non-normative)
 7. Hardware Calibration & Drift
-7.1 Entry — benchmark burst
+7.1 Entry — direct GPU probe
 7.2 Renewable cap
-7.3 Drift & re-calibration
+7.3 Drift, recovery & liveness-only canaries
 Rationale & sources (non-normative)
 8. Performance-Locked Vesting
 8.1 Synthetic Task Engine (Ghost Tasks)
@@ -1684,48 +1684,70 @@ staying under the limits. Prior art:
 Miniscript, Simplicity, Clarity, Marlowe, Move resources, UCAN. Status:
 Appendix H .
 7. Hardware Calibration & Drift
-C_ceiling = Σ_s n_s C_sku(s)
-C_emp (miner-proposed; accepted iff floor(C_emp · Δblocks · u_min / 10⁶) ≤ Σ G_job)
-C_hard = min(C_emp, floor(C_ceiling · d_hard / 10⁶))
-C_effective ≔ C_emp (SOFT)
-min(C_hard, floor(C_ceiling_current · d_hard / 10⁶)) (HARD)
-Σ G_job is verified reference work in whole G_n ; Δblocks measures seconds at the 1s block
-timebase, so C_emp , C_ceiling , and C_effective are rates in G_n/s . The accepted cap also
-produces B_p = C_effective · 86,400 in G_n/day for work vesting. The miner-staking adapter
-divides B_p by 86,400 s/day before applying its capacity-stake coefficient; PoI and session
-credit gates read the instantaneous C_effective rate. The existing direct PoI gate compares a
-per-proof work count to this rate without a duration factor; its dimensional discrepancy is
-recorded in the unit audit for #1597. Here u_min ≔
-calibration_min_utilization_ppm and
-d_hard ≔ calibration_provisional_discount_ppm .
-C_effective is the activated cap. C_hard is the stored HARD-tier cap; on renewal, the current
-governed inventory ceiling may tighten it but cannot raise it. The miner proposes C_emp ; the work gate
-floors the requirement before comparing and accepts any cap the burst covers. It does not require the
-largest such cap, so a lower claim is accepted (the M13 calibration-sandbagging gap).
-7.1 Entry — benchmark burst
-R7.1. A miner MAY enter after a chain-timed burst of independently issued, correctness-verified
-calibration jobs. Each credential MUST bind miner, task hash, expected work, issue/resolution
-blocks, pack ID, and output commitment; it MUST have been issued no earlier than the claimed burst
-start and MUST be consumed once.
-R7.1a. accept_benchmark_burst MUST fail closed on: zero cap; fewer than
-calibration_min_verified_jobs ; a window shorter than
-calibration_min_burst_blocks ; stale/unverified credentials;
-verified work below floor(C_emp · Δblocks · u_min / 10⁶) (the empirical cap, not C_effective );
-insufficient capacity-proportional self-stake for C_effective ; or an initial cap accepted within
+total_flops ≔ 2 · 4096 · 16384² · Σ_d verified_steps(d)
+T_meas ≔ floor(total_flops / (10⁶ · elapsed_ms)) (milli-TFLOP/s)
+C_measured ≔ floor(total_flops · κ_num / (κ_den · 10⁶ · elapsed_ms)) (G_n/s)
+C_ceiling ≔ Σ_s n_s C_sku(s)
+C_hard ≔ min(C_measured, floor(C_ceiling · d_hard / 10⁶))
+C_effective ≔ min(C_measured, C_soft_max, C_bond) (SOFT)
+min(C_hard, floor(C_ceiling_current · d_hard / 10⁶), C_bond) (HARD)
+C_measured , C_ceiling , and C_effective are instantaneous capacity rates in G_n/s derived from
+authenticated BF16 matrix-multiplication probes ( 4096 × 16384 × 16384 ), excluding utilization
+multipliers, synthetic canary weights, and post-measurement submission delays. Here
+κ_num ≔ calibration_kappa_anchor_gn_per_sec ,
+κ_den ≔ calibration_kappa_reference_milli_tflops
+(preserving the 400,000 G_n/s per 345.3 BF16 TFLOP/s H100 PCIe anchor),
+d_hard ≔ calibration_provisional_discount_ppm ,
+and C_soft_max ≔ calibration_max_soft_cap_gn_per_sec .
+The accepted cap also produces B_p = C_effective · 86,400 in G_n/day for work vesting. The
+miner-staking adapter divides B_p by 86,400 s/day before applying its capacity-stake coefficient;
+PoI and session credit gates read the instantaneous C_effective rate. The existing direct PoI gate
+compares a per-proof work count to this rate without a duration factor; its dimensional discrepancy
+is recorded in the unit audit for #1597. C_effective is the activated
+cap, tagged on chain with its governing CapLimitingFactor ( Measured , SoftAssuranceCeiling ,
+HardSkuCeiling , CapacityBond , or PriorLeaseCap ).
+7.1 Entry — direct GPU probe
+R7.1. A miner MAY enter after an authenticated, off-chain verified idle BF16 GPU probe
+credential ( GpuProbeEvidenceV1 , Appendix F.1) is submitted through accept_gpu_probe_cap . Each
+credential MUST carry an sr25519 signature from an active CalibrationOracles member ( ProbeVerifierSet ) over the
+domain-separated SCALE payload binding genesis hash, miner, current hardware_binding , mode
+( Entry ), session ID, challenge root, canonical 4096 × 16384 × 16384 shape, 1–8 contiguous
+device slots with verified step counts and worst row L2 errors strictly below
+calibration_max_probe_row_error_ppm , at least
+calibration_min_probe_openings verified openings per
+device, elapsed measurement duration within
+[ calibration_min_entry_probe_elapsed_ms , calibration_max_probe_elapsed_ms ] ,
+and evidence age within
+calibration_max_probe_evidence_age_blocks . Its
+started_at_block MUST postdate any pending recovery boundary and latest hardware-change block,
+and its evidence_id MUST be consumed once in ConsumedProbeEvidence .
+R7.1a. accept_gpu_probe_cap MUST fail closed on: unauthorized or invalid verifier
+signature; unpassed probe, invalid shape, zero rate, insufficient openings, row error >=
+calibration_max_probe_row_error_ppm , or out-of-range
+elapsed duration; stale, replayed, or pre-recovery/pre-hardware-change evidence; hardware_binding
+mismatch; effective cap below live channel reservations; or entry within
 calibration_min_recalibration_interval_blocks .
-The capacity deposit MUST be present before cap activation.
-SOFT tier — with no attested GPU inventory; the cap is bounded by empirical work,
-capacity stake, and
-carries the surge multiplier + spot-check exposure ( soft_tier_spot_check_rate_ppm ).
+Legacy synthetic calibration extrinsics ( accept_benchmark_burst and renew_benchmark_cap )
+MUST fail closed ( SyntheticCalibrationRetired ) and MUST NOT act as a fallback when GPU probe
+evidence is missing, stale, or invalid.
+The capacity deposit MUST be bonded before or at acceptance ( CapacityBond caps C_effective
+when self-stake covers less than C_measured ). Legacy retired canary-burst bounds
+( calibration_min_verified_jobs ,
+calibration_min_burst_blocks ,
+calibration_min_utilization_ppm ) remain recorded only for
+pre-upgrade provenance.
+SOFT tier — with no attested GPU inventory; the cap is bounded by C_measured ,
+calibration_max_soft_cap_gn_per_sec , capacity stake,
+and carries the surge multiplier + spot-check exposure ( soft_tier_spot_check_rate_ppm ).
 HARD tier — attestation binds up to
 calibration_max_gpu_inventory_entries distinct
 (SKU,count) entries. The host ceiling is the sum of per-device governed ceilings, discounted by
 calibration_provisional_discount_ppm , then bounded
-by empirical throughput.
+by C_measured and capacity stake.
 R7.1b. An attested inventory with any missing governed SKU ceiling MUST fail closed and MUST NOT
 downgrade to SOFT. Inventory entries MUST be canonicalized by SKU.
-R7.1c. Calibration is per miner host. C_emp includes all attached GPUs and production batching/concurrency
-once; it MUST NOT be multiplied by GPU count, channel count, session count, or batch size.
+R7.1c. Calibration is per miner host. C_measured sums verified_steps over the attested 1..=8
+devices in one host probe; it MUST NOT be multiplied by channel count, session count, or batch size.
 R7.1d. A SOFT effective cap MUST NOT exceed
 calibration_max_soft_cap_gn_per_sec . Acceptance and
 renewal apply it. Stored SOFT caps above it are lowered once when it is introduced; this is the only
@@ -1761,52 +1783,58 @@ The SOFT tier is the non-TEE path (§3.2, R3.2); its end-to-end settlement/dispu
 R7.2. An accepted cap is a lease of
 calibration_lease_blocks . At the exact expiry boundary every
 registration, PoI, stake/vesting, and compute-channel consumer MUST fail closed.
-renew_benchmark_cap requires at least
-calibration_renewal_min_verified_jobs fresh one-shot
-jobs issued at or after a miner-declared renewal trigger. That trigger MUST NOT be in the future
-or older than
-calibration_renewal_max_age_blocks . Their aggregate
-verified work MUST cover
-floor(C_effective × max(1, current_block − renewal_trigger) × u_min / 10⁶) .
-Job count alone MUST NOT renew a cap. Each successful renewal MUST NOT increase either
-empirical or effective capacity relative to the values stored immediately before that renewal.
-A later increase in the governed SKU ceiling does not restore capacity lost at an earlier renewal;
-a capacity increase requires a new initial acceptance under §7.1.
+renew_gpu_probe_cap requires an active, unexpired Stage 5 GpuProbeRecord (not retired past two
+leases and not under pending recovery or hardware revalidation) and a signed Renewal -mode
+GpuProbeEvidenceV1 credential measured while idle with elapsed duration within
+[ calibration_min_renewal_probe_elapsed_ms , calibration_max_probe_elapsed_ms ] .
+Measured aggregate BF16 throughput MUST meet or exceed floor(entry_milli_tflops ·
+calibration_renewal_pass_mark_ppm / 10⁶) (80% pass
+mark). Each successful renewal MUST NOT increase effective capacity above the prior stored cap
+( PriorLeaseCap clamps effective_cap <= prior_cap even after a stake top-up or SKU ceiling raise;
+raising capacity requires a new Entry acceptance under §7.1). Off-chain renewal postponement during
+active verified sessions MUST NOT exceed
+calibration_probe_max_postponements_per_lease
+before requiring a fresh idle Entry probe.
 The accepted effective cap MUST remain frozen for its lease. A governed SKU-ceiling change
 MUST NOT silently alter or disable an already accepted cap. The changed ceiling applies at the
-next versioned renewal or initial acceptance, where it may only tighten renewal capacity.
-The fixed three-phase Dyno is removed. There is no alternate legacy cap or governance force-finalize
-path. Long-window statistical degradation/downshift remains E.22; until then renewal proves continued
-correct execution, liveness, and minimum short-window throughput but does not raise or statistically
-re-estimate the cap.
-7.3 Drift & re-calibration
-Drift detection builds on canary tasks (fixed-seed, known-answer) via the Synthetic Task Engine, checking
-correctness (catches SDC and precision-cheating — INT4 changes outputs at equal op-count) and timing
-(throttling). The correctness canary itself is live (§8.1); the statistical layer — EWMA baseline +
-control charts → re-calibration on breach, and an MLPerf plausibility ceiling — is designed (E.22).
-R7.3. The miner supervisor MUST request renewal after every process/host restart and chain reconnect, and
-when one day remains on the lease. An expired unchanged host MAY recover with the renewal pack.
+next versioned renewal or Entry acceptance, where it may only tighten renewal capacity.
+Legacy synthetic-burst records without a GpuProbeRecord and retired parameters
+( calibration_renewal_min_verified_jobs ,
+calibration_renewal_max_age_blocks ) MUST NOT renew
+via renew_gpu_probe_cap or renew_benchmark_cap . Long-window statistical degradation/downshift
+remains E.22; idle renewal probes prove continued host capability without re-estimating capacity upward.
+7.3 Drift, recovery & liveness-only canaries
+Drift and liveness checks use SHA-256 Ghost Tasks via SyntheticTasks (§8.1), completely decoupled from
+calibration capacity credit ( C_measured comes solely from GPU probes, while Ghost Tasks drive
+independent liveness outcomes via OnGhostTaskResolved ). Statistical drift-vs-cheat discrimination
+(EWMA baseline + control charts → re-calibration on breach, MLPerf ceiling) remains designed (E.22).
+R7.3. The miner supervisor MUST complete a fresh §7.1 Entry GPU probe ( accept_gpu_probe_cap )
+after every process/host restart ( RecoveryRenewals ), lease expiry, hardware-binding change
+( HardwareRevalidationAt ), postponement-budget exhaustion, or pre-upgrade legacy canary cap; idle
+in-lease renewals MAY use renew_gpu_probe_cap before expiry.
 When (SKU,count) inventory or the device/driver/firmware fingerprint changes, the prior cap MUST
-be invalidated and a new §7.1 burst MUST complete. Missed renewal canaries expire the cap.
-Open sessions retain their
-snapshotted cap/version as an upper bound; a later versioned renewal may tighten settlement, and new
-sessions use the latest calibration_version .
-The independent Ghost issuer MUST maintain a calibration reserve independently of organic demand:
-64 jobs for a host without a stored cap and eight for a host with one. Miner-triggered acceptance does
-not authorize miner-chosen work. Initial replacement is throttled; renewal is not, because it consumes
-fresh credentials and cannot increase capacity.
+be invalidated and a fresh §7.1 Entry probe MUST complete. Missed renewals expire the cap.
+Open sessions retain their snapshotted cap/version as an upper bound; a later versioned renewal may
+tighten settlement, and new sessions use the latest calibration_version .
+The independent Ghost issuer MAY emit liveness-only SHA-256 canaries ( --liveness-only-canaries )
+without sizing calibration packs; Ghost Tasks carry zero calibration capacity credit on runtime 1.14.58+.
+Entry replacement is throttled by
+calibration_min_recalibration_interval_blocks ;
+idle renewal is bounded by evidence_id single-use consumption and the prior-cap ceiling.
 Drift and cheating MUST be distinguished by signature: drift is slow, monotonic,
 temperature-correlated, outputs correct ; cheating is a step change, wrong outputs, or throughput above
 the attested ceiling. Latency adjustment: Adjusted_G_n = G_n · clamp(target/actual, 0.5, 1.5)
 (tracked; reward weighting is E.22).
 Rationale & sources (non-normative)
-Provenance: D-0405 (measured G_n ), D-0418 (capacity stake), D-0433 (quick entry,
-renewable cap, lifecycle revalidation), D-0542 (per-miner reservations, SOFT ceiling), D-0543 (bounded unsigned opens, non-shrinking renewals), D-0544 (unsigned-open tariff at capacity-stake parity), D-0553 (10M SOFT ceiling behind the direct PoI clamp). Runtime alignment:
-hw-calibration::{accept_benchmark_burst,effective_cap,discounted_cap,renew_benchmark_cap}
-uses the empirical cap for the initial work gate and the tier-dependent effective cap for bonding and
-renewal. At the governed floors, 64 jobs × 1,000 G over 600 blocks admit at most C_emp = 213 ; required work
-is 63,900 G, so 64,000 G passes. Priced miner BOM:
-validator-miner-hardware-costs.md,
+Provenance: D-0405 (measured G_n ), D-0418 (capacity stake), D-0433 (lease lifecycle and
+inventory invalidation), D-0542 (per-miner reservations, SOFT ceiling), D-0543 (bounded unsigned opens,
+non-shrinking renewals), D-0544 (unsigned-open tariff at capacity-stake parity), D-0553 (10M SOFT
+ceiling behind the direct PoI clamp), D-0560 (Stage 5 direct BF16 GPU probe capacity and liveness-only
+canaries). Runtime alignment:
+hw-calibration::{accept_gpu_probe_cap,renew_gpu_probe_cap,compute_probe_rates}
+maps verified BF16 matmul throughput ( gpu-probe-v1 ) directly to G_n/s via the H100 PCIe anchor
+400,000 / 345.3 while retiring accept_benchmark_burst / renew_benchmark_cap fail-closed. Priced
+miner BOM: validator-miner-hardware-costs.md,
 gn-unit-audit.md. SDC/drift detector
 literature: arXiv:2502.12340, arXiv:2605.04213, arXiv:2604.10390. Formal:
 FlopSpecs/CalibrationFastPath.lean ,
@@ -3515,16 +3543,17 @@ calibration_min_verified_jobs
 64 jobs
 §7.1
 D-0433
-D-0433 minimum independently verified jobs in the quick serving-entry burst.
+Retired D-0433 minimum independently verified jobs in the synthetic serving-entry burst (superseded by D-0560 Stage 5 direct GPU probe calibration on runtime 1014058+, where accept_benchmark_burst fails closed; constant retained for transition compatibility). yellowpaper §7.1.
 calibration_min_burst_blocks
 600 blocks
 §7.1
 D-0433
-D-0433 minimum chain-timed serving-entry burst (10 minutes at 1s blocks). yellowpaper §7.1.
+Retired D-0433 minimum chain-timed synthetic serving-entry burst (superseded by D-0560 Stage 5 direct GPU probe calibration on runtime 1014058+; constant retained for transition compatibility). yellowpaper §7.1.
 calibration_min_utilization_ppm
 500_000 ppm
 §7.1
-Sustained utilization threshold for burst acceptance.
+D-0433
+Retired D-0433 sustained utilization threshold for synthetic burst acceptance (superseded by D-0560 Stage 5 direct GPU probe calibration on runtime 1014058+; constant retained for transition compatibility). yellowpaper §7.1.
 calibration_provisional_discount_ppm
 900_000 ppm
 §7.1
@@ -3547,17 +3576,18 @@ Minimum escrow per reserved G_n that a bare open_channel must post: escrow >= re
 calibration_lease_blocks
 604_800 blocks
 §7.2
-D-0433
-D-0433 renewable calibration-cap lease (7 days at 1s blocks).
+D-0560
+Renewable calibration-cap lease (7 days at 1s blocks).
 calibration_renewal_min_verified_jobs
 8 jobs
 §7.2
 D-0433
-D-0433 minimum fresh one-shot Ghost canaries for quick restart/offline/periodic cap renewal.
+Retired D-0433 minimum fresh one-shot Ghost canaries for synthetic cap renewal (superseded by D-0560 Stage 5 GPU probe renewal on runtime 1014058+, where renew_benchmark_cap fails closed; constant retained for transition compatibility). yellowpaper §7.2.
 calibration_renewal_max_age_blocks
 600 blocks
 §7.2
-Maximum miner-triggered renewal window (10 minutes at 1s blocks).
+D-0433
+Retired D-0433 maximum miner-triggered synthetic renewal window (superseded by calibration_max_probe_evidence_age_blocks under D-0560 on runtime 1014058+; constant retained for transition compatibility). yellowpaper §7.2.
 calibration_min_recalibration_interval_blocks
 600 blocks
 §7.1
@@ -3566,6 +3596,56 @@ calibration_max_gpu_inventory_entries
 16 distinct SKUs
 §7.1
 Maximum distinct attested GPU SKUs on one miner host.
+calibration_kappa_anchor_gn_per_sec
+400_000 G_n/s
+§7.1
+D-0560
+H100 PCIe anchor G_n/s numerator for kappa = KappaAnchorGnPerSec / (KappaReferenceMilliTflops / 1000) used to map verified aggregate BF16 TFLOP/s to G_n/s. yellowpaper §7.1.
+calibration_kappa_reference_milli_tflops
+345_300 milli-TFLOP/s
+§7.1
+D-0560
+H100 PCIe reference BF16 throughput in milli-TFLOP/s (345.3 TFLOP/s median) anchoring the Stage 5 probe-to-capacity conversion. yellowpaper §7.1.
+calibration_max_probe_evidence_age_blocks
+1_800 blocks
+§7.1
+D-0560
+Maximum finality/submission age window (30 minutes at 1s blocks) between probe measurement and on-chain submission. yellowpaper §7.1.
+calibration_min_entry_probe_elapsed_ms
+15_000 ms
+§7.1
+D-0560
+Minimum observed elapsed runtime in milliseconds for an Entry GPU probe (15s floor). yellowpaper §7.1.
+calibration_min_renewal_probe_elapsed_ms
+5_000 ms
+§7.2
+D-0560
+Minimum observed elapsed runtime in milliseconds for a Renewal GPU probe (5s floor, paired with 20s target observation window). yellowpaper §7.2.
+calibration_max_probe_elapsed_ms
+300_000 ms
+§7.1
+D-0560
+Maximum observed elapsed runtime in milliseconds allowed in a single GPU probe evidence payload (5 minute cap). yellowpaper §7.1.
+calibration_max_probe_row_error_ppm
+3_000 ppm
+§7.1
+D-0560
+Strict upper bound on worst sampled row relative L2 error (strict < 3,000 ppm = 0.003) for GPU probe BF16 equivalence. yellowpaper §7.1.
+calibration_min_probe_openings
+64 openings
+§7.1
+D-0560
+Minimum verified sampled row openings per GPU device required for Stage 5 probe evidence. yellowpaper §7.1.
+calibration_renewal_pass_mark_ppm
+800_000 ppm
+§7.2
+D-0560
+Minimum aggregate BF16 TFLOP/s pass mark (800,000 ppm = 80% of baseline) required for Stage 5 lease renewal relative to the stored entry baseline. yellowpaper §7.2.
+calibration_probe_max_postponements_per_lease
+6 postponements
+§7.2
+D-0560
+Maximum consecutive busy-session postponements allowed for Stage 5 renewal probes before requiring a fresh idle Entry probe. yellowpaper §7.2.
 miner_capacity_stake_sim_per_10_gflop
 0.1 FLOP per 10 GFLOP/s
 §6.1
@@ -4097,7 +4177,7 @@ Decision
 Description
 max_decode_policies_per_model
 32 count
-Maximum decode-policy hashes pinnable in a model's optional allowed set (BoundedDecodePolicySet = BoundedVec<H256, ConstU32<MAX_DECODE_POLICIES_PER_MODEL>>).
+Maximum decode-policy hashes pinnable in a model's optional allowed set (BoundedDecodePolicySet = BoundedVec<H256, ConstU32 >).
 Metering cert tokens-per-byte band (#871)
 Parameter
 Value
@@ -5479,6 +5559,15 @@ fixed-width SCALE in this order; integer policy avoids float encodings
 report_data v1
 SHA256(task_hash ‖ gn_weight:u64LE ‖ latency_ms:u64LE ‖ model_hash ‖ output_hash ‖ decode_policy_hash ‖ SCALE(tee_type)) ‖ 00×32
 exactly 64 B; TEE tags IntelTdx=0 , NvidiaHopperCc=1 , NvidiaRubinCc=2 , Simulator=3
+GPU probe commitment_v1
+blake2b_256("gpu-probe-v1" ‖ session_id:[u8;32] ‖ b_seed:[u8;32] ‖ seed:[u8;32] ‖ len(roots):u32LE ‖ ‖_t roots[t]:[u8;32])
+tools/gpu-probe commitment bound to observer session_id ( D-0560 )
+GPU probe challenge_root_hash
+blake2_256("flop.gpu-probe.challenge-root.v1" ‖ session_id:[u8;32] ‖ device_count:u8 ‖ ‖_i (device_index:u8 ‖ device.challenge_hash:[u8;32]))
+per-host challenge commitment across 1–8 GPUs ( D-0560 )
+GpuProbeEvidenceV1 signing payload
+"flop.hw-calibration.gpu-probe.v1" ‖ SCALE(GpuProbeEvidenceV1) ; evidence_id = blake2_256(payload)
+sr25519 -signed by an active CalibrationOracles member; consumed once in ConsumedProbeEvidence ( D-0560 )
 The direct rail's runtime cannot reconstruct task_hash because the payload, commit, agent, and nonce are not
 all call arguments. Its deployed enforcement starts at exact equality with the pending H256 and local replay
 rejection. This is an explicit trust boundary, not an implicit fallback: cross-deployment protection depends on
@@ -5814,18 +5903,24 @@ R6.1a; rejected unless sponsored_self_stake_enabled ( SponsoredSelfStakeDisabled
 sponsor_register_validator(validator, amount, reward_policy) / sponsor_top_up(position_id, amount)
 validators ; sponsor (signed)
 R6.1a; same gate. Register: register 's admission checks, amount ≥ effective_minimum_stake() , no active sponsorship left from an earlier registration ( StaleSponsorPositions ); queued like register ; emits ValidatorRegistered{self_stake: 0} then SponsorPositionCreated . Top-up as for miners. deregister unbonds every Active position. The slash-proceeds account is rejected as sponsor here and, on enabled runtimes, in sponsor_validator . The same one-staking-freeze rule applies, with register , rejoin and delegate as the own-stake paths ( SponsorStakeOverlap ). On enabled runtimes sponsor_unbond moves an active validator it takes below the effective minimum back to the queue ( MinimumActiveValidators at the floor)
-accept_benchmark_burst(...) / renew_benchmark_cap(...)
+accept_gpu_probe_cap(evidence, verifier, signature) / renew_gpu_probe_cap(evidence, verifier, signature)
 hw_calibration
-stake-backed aggregate cap / lease renewal
+verify signed GpuProbeEvidenceV1 ( D-0560 ), compute BF16 kappa cap + CapLimitingFactor ( Measured , SoftAssuranceCeiling , HardSkuCeiling , CapacityBond , PriorLeaseCap ), bind GpuProbeRecords / ConsumedProbeEvidence ; renew_gpu_probe_cap enforces >= 80% entry TFLOP/s and non-increasing <= prior_cap
+add_member(who) / remove_member(who)
+calibration_oracles ( pallet_membership::Instance2 , Root)
+add or revoke an authorized Stage 5 probe verifier sr25519 key; membership is shared with canary oracles, so use a dedicated key for independent emergency revocation
+accept_benchmark_burst(...) / renew_benchmark_cap(...) (retired)
+hw_calibration
+retained callable slots failing closed with SyntheticCalibrationRetired (runtime 1014058+ , D-0560 )
 claim_vested()
 airdrop_vesting ; beneficiary (signed)
 use the finalized head; require an existing grant and positive unlocked amount above claimed ; reduce the grant freeze and emit AirdropClaimed ; errors NoGrant , NothingToClaim
 record_attested_gpu_inventory(...) / record_hardware_fingerprint(...)
 hw_calibration
-identity binding; change invalidates
+identity binding ( hardware_binding ); change invalidates and requires fresh Entry probe
 batch_issue_calibration_jobs(...)
 synthetic_tasks
-issuer-selected timed one-shot pack
+issuer-selected liveness and correctness SHA-256 Ghost canaries
 create_grant(miner, amount)
 work_vesting
 Root only; require the miner's non-zero finalized §7 calibration baseline and snapshot it as B_p (R8.1)
@@ -6091,18 +6186,18 @@ D-0417 ( has-station Policy predicate LIVE: Hash / Sig / Before / After / Point 
 Agent session keys + caps + circuit breaker
 LIVE (R6.2c latch survives the tripping call; an enclosing atomic batch that fails later still rolls it back)
 session_keys , agent_wallet
-10-minute benchmark entry (SOFT/HARD), deposit-first
-LIVE
-hw-calibration · D-0433
+Direct BF16 GPU probe entry ( accept_gpu_probe_cap , GpuProbeEvidenceV1 , SOFT/HARD + CapLimitingFactor )
+CANDIDATE ( 1014058 ; synthetic accept_benchmark_burst / renew_benchmark_cap fail closed SyntheticCalibrationRetired )
+hw-calibration , tools/gpu-probe , poui-oracle , miner-worker · D-0560 (supersedes D-0433 canary sizing)
 Multi-GPU (SKU,count) inventory + aggregate HARD ceiling
 LIVE
 hw-calibration · D-0433
-Seven-day lease; restart/expiry renewal supervisor
-LIVE
-hw-calibration , miner-worker · D-0433
-Timed issuer-selected calibration packs
-LIVE
-synthetic-tasks , poui-oracle · D-0433
+Seven-day lease; idle GPU probe renewal ( >= 80% , <= prior_cap , max 6 postponements); fresh Entry on restart/expiry/hw-change
+CANDIDATE ( 1014058 )
+hw-calibration , miner-worker , poui-oracle · D-0560
+Independent SHA-256 Ghost liveness & correctness canaries ( --liveness-only-canaries )
+LIVE (canary pack sizing retired in 1014058 )
+synthetic-tasks , poui-oracle · D-0433, D-0560
 Legacy three-phase dyno
 REMOVED
 D-0433
