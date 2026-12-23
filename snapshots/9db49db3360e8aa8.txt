@@ -2315,6 +2315,9 @@ are not public work credit, block-reward accumulation, or work-vesting ( R_p² )
 finality plus channel_dispute_window_blocks as governed by
 R8.7.) Future independently audited public work credit
 and recovery of historical credit require the separate evidence and protocol disposition in E.44.
+Exception: on the FLOP Testnet chain identified in D-0562, a cooperative spot settle MAY credit
+its verified G_n to the block-reward miner leg while the conditions of D-0562 hold. Every other effect
+and payout path named here stays prohibited there.
 11.3 Validator slashing table
 pallet_validators is the single authority for validator penalties.
 Offence
@@ -2418,7 +2421,7 @@ and timing inputs. Settlement carries the separate agent receipt v1, which binds
 final_root , aggregate_gn , and payable exactly as defined in Appendix F.3. settle posts the final
 root + aggregate G_n . These signatures prove agreement on a receipt and sum; they do not prove that the
 output resulted from the claimed execution. The current cooperative path pays private escrow
-immediately and issues no public work credit (R11.2b). Future audited reward eligibility and
+immediately and issues no public work credit (R11.2b; Testnet exception: D-0562). Future audited reward eligibility and
 recovery of historical credit after late fraud remain open in
 E.44 .
 R12.1c — Tier-specific model binding. A HARD-tier open_channel and settle MUST verify the
@@ -3318,7 +3321,7 @@ AckWindow ; miner ratifies its enclave key or the agent reclaims escrow ( expire
 streaming turns (off-chain)
 none — enclave signs leaves; the agent co-signs the receipt
 settle / force_settle
-the agent's co-signed receipt authorizes private payment, with no public work credit (R11.2b); force_settle opens a challenge window in which validators verify and co-sign (2/3) a TOPLOC/measured-root mismatch verdict from the checker lane (R3.5d) → fraud slash; closed-channel recovery remains open (E.44)
+the agent's co-signed receipt authorizes private payment, with no public work credit (R11.2b; Testnet exception for settle : D-0562); force_settle opens a challenge window in which validators verify and co-sign (2/3) a TOPLOC/measured-root mismatch verdict from the checker lane (R3.5d) → fraud slash; closed-channel recovery remains open (E.44)
 dispute (fraud only)
 standing = session agent (own channel) + active validators (any channel); adjudicate the bisection; DA serve-or-slash supplies the contested leaf; non-response → fraud verdict + slash
 Two distinct co-signings: (a) the validator BFT attestation quorum co-signs a proof for G_n
@@ -4157,6 +4160,9 @@ Description
 toploc_band_constants_fields
 kappa_profile_hash structural
 Per-(model, precision) derived TOPLOC band committed constants consumed by band_verdict / report_toploc_mismatch: kappa_profile_hash, band_tau_accept, band_tau_slash, challenge_k, challenge_window_w.
+toploc_gumbel_constants_fields
+lead_threshold_milli structural
+Governance-pinned TOPLOC-v2 Gumbel lead thresholds per (model, precision).
 toploc_band_tau_accept_bf16_milli
 2_900 milli_exponent_error
 Derived bf16 accept threshold τ_accept≈2.9 exponent errors in milli units (×1000).
@@ -4177,7 +4183,7 @@ Decision
 Description
 max_decode_policies_per_model
 32 count
-Maximum decode-policy hashes pinnable in a model's optional allowed set (BoundedDecodePolicySet = BoundedVec<H256, ConstU32 >).
+Maximum decode-policy hashes pinnable in a model's optional allowed set (BoundedDecodePolicySet = BoundedVec<H256, ConstU32<MAX_DECODE_POLICIES_PER_MODEL>>).
 Metering cert tokens-per-byte band (#871)
 Parameter
 Value
@@ -4966,7 +4972,7 @@ with the Appendix F.3 per-turn agent ack before accepting output. If the agent r
 last mutual receipt. Re-attestation recurs every k turns (§12.1h).
 C.5 Claim. At close the miner posts the final root, aggregate G_n , and last mutual receipt in
 settle / force_settle ; GnSink::validate_session_gn checks plausibility before payment (§11.2).
-Channel payout does not feed WorkVesting / BlockRewards , committee recency, or calibration (R11.2b).
+Channel payout does not feed WorkVesting / BlockRewards , committee recency, or calibration (R11.2b; Testnet exception for BlockRewards : D-0562).
 The settle path re-checks the measured root against the registry.
 C.6 Close. settle (both signatures → immediate payout, no under-use refund); force_settle →
 finalize (challenge window 7 d ≤ W ); timeout (non-delivery → full refund, φ=0 ); failed/early
@@ -5145,7 +5151,7 @@ Closed-channel reports reject; duplicate reports do not recover payment or alter
 Historical credit and issued rewards are preserved, with no implemented clawback. Future activation
 still needs independently auditable/final execution evidence, challenge standing/deadlines, retention
 of collectible collateral, and correction/recovery of historical credit/rewards and eligibility.
-The cooperative settlement credit switch must remain off under R11.2b. Activation requires a distinct decision and an enforceable rule preventing the same work from earning both direct and cooperative credit. The decision ID and exact public bundle await owner approval. Home: §3.6, §9, §11.2, §12.1,
+Outside the Testnet exception in D-0562, the cooperative settlement credit switch must remain off under R11.2b, and activation requires a distinct decision and an enforceable rule preventing the same work from earning both direct and cooperative credit. D-0562 accepts an operating condition in place of that rule on FLOP Testnet only. The decision ID and exact public bundle await owner approval. Home: §3.6, §9, §11.2, §12.1,
 §15.6. Tracking: #2375; #1494's payment-only containment is completed. Private evidence: runtime observations.
 E.45 — Effective-challenge incentive model [TBD] . Define players, utilities, challenger rewards and
 costs, coalition/bribery behavior, exposure horizon, collectible collateral, and miner-wide reservation
@@ -5836,7 +5842,7 @@ raise reserved-capacity cap (splice-in)
 channel not Open
 settle(channel_id, final_root, aggregate_gn, claimed_measured_root, agent_receipt_sig, transcript_ref, verified_turns)
 miner (signed); agent bilaterally signs receipt
-verify versioned receipt, every explicitly versioned turn signature/path, distinct indices, checked aggregate, calibration/ GnSink , measured root, required TOPLOC record, and no open escalation; immediate private reserved-escrow payout; no public work credit (R11.2b/E.44)
+verify versioned receipt, every explicitly versioned turn signature/path, distinct indices, checked aggregate, calibration/ GnSink , measured root, required TOPLOC record, and no open escalation; immediate private reserved-escrow payout; no public work credit (R11.2b/E.44; Testnet exception: D-0562)
 BadReceiptSignature ; UnsupportedLeafVersion ; AggregateGnMismatch ; TooManySettlementTurns ; MerklePathTooLong ; GnTripwireRejected ; root/TOPLOC/escalation errors
 force_settle(channel_id, final_root, aggregate_gn, claimed_measured_root, agent_receipt_sig, transcript_ref, verified_turns)
 miner or agent (signed)
@@ -6281,7 +6287,7 @@ Session G_n plausibility gate + authenticated submitted-turn sum
 LIVE arithmetic/authentication; execution guarantee GAP (E.43/E.44)
 GnSink::validate_session_gn ; verified_work_from_turns · #455
 Current-profile channel payment without public work credit (R11.2b)
-LIVE payment-only; future audited credit and historical recovery OPEN (E.44)
+LIVE payment-only; FLOP Testnet exception permitted by D-0562; future audited credit and historical recovery OPEN (E.44)
 payout_settlement ; payout_forward_settlement ; resolve_unrecoverable_transcript_inner ; runtime cooperative_work_credit tests · #2375 (decision ID pending)
 Sessions: cooperative path has 2 primary inclusions; variable turn/path/evidence cost; reserved capacity; 85/15 fee split
 LIVE mechanics; 85/15 fee split RATIFIED (D-0525, #2702); capacity mechanism PENDING; serialized bytes PARTIAL; withdrawal PROPOSED (ratification pending); benchmark/network GAP (E.44/E.46)
