@@ -3649,6 +3649,11 @@ calibration_probe_max_postponements_per_lease
 §7.2
 D-0560
 Maximum consecutive busy-session postponements allowed for Stage 5 renewal probes before requiring a fresh idle Entry probe. yellowpaper §7.2.
+calibration_renewal_lead_blocks
+86_400 blocks
+§7.2
+D-0560
+Final part of a calibration lease in which the worker submits a Stage 5 renewal and the credentialed observer asks for one. yellowpaper §7.2.
 miner_capacity_stake_sim_per_10_gflop
 0.1 FLOP per 10 GFLOP/s
 §6.1
@@ -6214,14 +6219,14 @@ Drift: EWMA/control charts + MLPerf ceiling
 PLANNED
 E.22
 Performance-locked vesting R_p² + blackout
-LIVE (Root force_create_grant bypasses the §7 baseline)
-work-vesting
+PARTIAL (existing grants claimable/revocable; both create_grant and force_create_grant now return GrantsDisabled , #4095)
+work-vesting · #4095
 Era-T conversion snapshot and per-cohort allocation (§8.2)
 PARTIAL (cohort pools enforced; completed-job and active-day weights removed, as R8.4 requires; score caps and aggregation open in E.38; the R8.5a configurable season length is specified only)
 ai-agent-simulator/src/model/testnet-conversion.ts ; docs/plans/ERA_T_TO_ERA_0.md · #1174, #257
 Genesis airdrop funding and grants (§8.2)
-PARTIAL (genesis bridge absent; existing grant calls mint)
-scripts/python/utils/genesis_allocator.py ; airdrop-vesting · #1175
+PARTIAL (genesis bridge absent; airdrop-vesting::create_airdrop_grant still calls mint_into )
+scripts/python/utils/genesis_allocator.py ; airdrop-vesting · #1175/#4095
 Airdrop claims, unlock schedule, and locked compute spend (§8.2 R8.7, R8.8)
 PARTIAL (claims use finality and locked compute spend is wired; the pallet still vests every tier linearly with the retired miner performance adjustment and update_miner_performance , and lets any tier spend locked principal; no genesis quarter, earn-to-unlock credit, or D-0539 Validator linear unlock from genesis over validator_unlock_duration_blocks (#3654); no Agent spend credit or spend cap, and compute-channel refunds re-freeze up to the locked principal a channel drew and revert the close if they cannot. Miner self-stake over a still-frozen grant rides on overlapping AirdropVesting and MinerSelfStake freezes, but miner-slashing and validators lower only their own stake freeze before transferring proceeds, so a slash that reaches frozen grant principal fails today)
 airdrop-vesting ; agent-wallet ; compute-channel · #1175
@@ -6233,13 +6238,16 @@ LIVE
 block-rewards , flop-subsidy · D-0436/D-0421/D-0408/D-0435
 Equal per-seat validator split, no committee premium (§9.1 R9.5)
 DIVERGENT: the runtime splits by total_stake with a 1.1× committee premium ( FINALITY_COMMITTEE_PREMIUM_WEIGHT_PPM , deprecated)
-validators::distribute_consensus_reward · D-0539 · #3655
+validators::{distribute_consensus_reward, distribute_consensus_reward_and_fees} · D-0539 · #3655
 Reward liquidity on issue (§9.1 R9.13)
 PARTIAL (miner leg, Labs/Foundation subsidy and sponsored-stake payouts are liquid as required; the agent and staker legs accrue in pool accounts until E.40 ratifies their distribution. DIVERGENT from D-0539: the validator leg is paid 100 % liquid, with no validator_reward_bond_ppt bond or lock (#3655), and the runtime still compounds the baseline floor +9%/year, capped at 1% of issuance, so unchanged stake can fall below the growing floor and leave the committee at the first annual step (#3655))
 block-rewards → runtime ValidatorConsensusRewardSplit → validators ; flop-subsidy · #1356
 Tx-fee split (0% burn / 100% author, R9.6)
-LIVE
-BurnFees = 0 / AllFeesToAuthor = 100 · D-0529 · #1945/#2792
+DIVERGENT: 0% burn is LIVE ( BurnFees = 0 , D-0529), but #5724 changed DealWithFees so AllFeesToAuthor = 100 (legacy name) pools 100% of unburned base inclusion fees in FeePoolAccount ( zk/feepl ) for distribution over active validators, while tips (and pre-funding sub-ED base fees) go to the author; reconciling R9.6 / Appendix D requires a superseding D-id or reverting the fee-pool routing
+payout::DealWithFees ; payout_conf::{BurnFees, AllFeesToAuthor} ; validators::distribute_consensus_reward_and_fees · D-0529 · #1945/#2792/#5724
+Post-genesis mint restriction ( issuance-block-rewards-only )
+PARTIAL: work-vesting::{create_grant, force_create_grant} ( GrantsDisabled ), miner-staking::distribute_rewards ( RewardsDisabled ) and validators::claim_rewards ( RewardsDisabled ) are disabled; airdrop-vesting still calls mint_into (#1175); token-claim endows ED at genesis only and compute-channel::endow_account runs once (genesis or v3 migration); flop-subsidy emission scope is tracked in #4094
+airdrop-vesting ; work-vesting ; miner-staking ; validators ; compute-channel/src/escrow.rs ; token-claim · #4095/#1175/#4094
 Survival governor (both dampers)
 PARTIAL (default OFF)
 params::governor · D-0410
@@ -6298,6 +6306,9 @@ compute-channel::resolve_unrecoverable_transcript_inner , settlement_tariff_pay 
 Failed/early-close three-way split ( φ )
 PARTIAL: tariff P , the (1−φ)(E−P) refund and the all-or-nothing split are wired, but the runtime still burns the φ·(E−P) leg ( burn_from into TotalBurned , reported as Settled.burned ) instead of transferring it to FLOPFoundationAccount as R12.1d and R9.10 require under D-0529
 compute-channel payout_settlement · D-0422/#598 · D-0529 · #3197
+Multi-block HTLC settlement (R10.5)
+PARTIAL: redeem_htlc records gn_used from tee_quote.gn_weight and refund_htlc auto-refunds on FinalizedPrefix , but pay_preimage_claim transfers the full reward_amount (less zero burn) rather than settling actual usage from attested token count and refunding the remainder
+has-station::{redeem_htlc, pay_preimage_claim, refund_htlc}
 Dispute standing (agent + validators)
 LIVE
 ValidatorSet::is_active_validator · #591
@@ -6319,6 +6330,9 @@ storage migration; pallet-inference-mempool deleted
 OpenGov + protocol_upgrade (Root) track; Foundation submit gate; de-sudo
 LIVE (de-sudo genesis-time)
 governance/tracks.rs ; EnsureFoundationProtocolSubmit (#592) · D-0415/D-0425
+Flat validator stake floor (§15.2 R15.2a)
+DIVERGENT: update_minimum_stake still compounds MinimumValidatorStake +9%/yr via deprecated ValidatorGrowthNumerator / ValidatorGrowthDenominator (capped at 1% of issuance); flat-floor removal and v3→4 migration are open
+pallet_validators::update_minimum_stake ; runtime ValidatorGrowth{Numerator,Denominator} · D-0539 · #3655
 Validator onboarding/duties/rotation
 DIVERGENT from D-0539 (R15.5–R15.5d): the runtime rotates every 30 d with LIFO promotion and root-fed score ejection, has no in-place top-up, and counts delegated backing toward the floor; stake-ranked per-session re-selection, objective SLA evidence and bond_extra are #3656/#3654. Runtime minimum-set guard and bounded ejection implemented; floor/bootstrap/batch policy PENDING E.56/E.42
 pallet_validators::{ensure_can_remove_from_active, do_rotate} ; tests rotation_never_drains_small_active_sets , minimum_set_guard_rejects_every_removal_before_mutation · D-0416 · #1792, #1711; containment #1727 completed
@@ -6458,6 +6472,12 @@ measured roots + decode-policy pins (§3.3); sovereign DA (§5.3); sessions (§1
 107
 metering_verifier
 metering-certificate verification (§4, E.34)
+109 · 110
+model_registrars · calibration_oracles
+pallet_membership instances ( Instance1 , Instance2 ) for model registrars and calibration oracles
+111
+producer_committee
+rotating BABE producer committee (§2, #5724)
 Settlement verifiers ( 160–170 ) — zkVerify aggregation, not inference proofs (§3.6):
 common (160), groth16 (161), risc0 (162), ultraplonk (163), plonky2 (165), fflonk (166),
 sp1 (167), ultrahonk (168), ezkl (169), tee (170).

@@ -3,7 +3,7 @@
     "flop-labs/technocore-chat": "3cd868e9a920fe61ad318d71ced1af11501b8fae",
     "flop-labs/yellowpaper": "a5b4326d006c471ef01d6262373150412439d33c"
   },
-  "issues_since": "2026-12-25T22:45:49Z",
+  "issues_since": "2026-12-26T02:55:16Z",
   "pages": {
     "https://flop.finance/": {
       "lines": 28,
@@ -34,8 +34,8 @@
       "sha": "bc06de26bcd1"
     },
     "https://flop.finance/intro/yellowpaper/": {
-      "lines": 6466,
-      "sha": "f825a2b89f85"
+      "lines": 6486,
+      "sha": "c6006ab9330a"
     },
     "https://flop.finance/teaser/": {
       "lines": 329,
